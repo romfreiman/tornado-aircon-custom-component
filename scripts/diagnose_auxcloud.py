@@ -26,9 +26,7 @@ from typing import Any
 
 configured_root = os.getenv("TORNADO_COMPONENT_ROOT")
 REPO_ROOT = (
-    Path(configured_root)
-    if configured_root
-    else Path(__file__).resolve().parents[1]
+    Path(configured_root) if configured_root else Path(__file__).resolve().parents[1]
 )
 
 
@@ -76,9 +74,7 @@ def describe_params(value: Any) -> str:
     if not isinstance(value, dict):
         return f"type={type(value).__name__}"
 
-    missing = [
-        key for key in REQUIRED_PARAMS if key not in value or value[key] is None
-    ]
+    missing = [key for key in REQUIRED_PARAMS if key not in value or value[key] is None]
     values = {key: value.get(key) for key in REQUIRED_PARAMS if key in value}
     result = f"type=dict keys={len(value)} values={values}"
     if missing:
@@ -300,9 +296,7 @@ async def probe_device(api: AuxCloudAPI, device: dict[str, Any]) -> None:
 
     print(f"    {describe_raw_state(state_result)}")
     params_description, params_values = describe_raw_params("params", params_result)
-    ambient_description, ambient_values = describe_raw_params(
-        "ambient", ambient_result
-    )
+    ambient_description, ambient_values = describe_raw_params("ambient", ambient_result)
     print(f"    {params_description}")
     print(f"    {ambient_description}")
 
@@ -318,8 +312,7 @@ async def probe_device(api: AuxCloudAPI, device: dict[str, Any]) -> None:
     ]
     if missing:
         print(
-            "    classification: INCOMPLETE after integration merge; "
-            f"missing={missing}"
+            f"    classification: INCOMPLETE after integration merge; missing={missing}"
         )
     else:
         print("    classification: COMPLETE after integration merge")
@@ -348,9 +341,7 @@ async def run(args: argparse.Namespace) -> None:
                 family_id = family["familyid"]
                 for shared in (False, True) if args.include_shared else (False,):
                     try:
-                        devices = await fetch_raw_devices(
-                            api, family_id, shared=shared
-                        )
+                        devices = await fetch_raw_devices(api, family_id, shared=shared)
                     except Exception as err:  # noqa: BLE001
                         kind = "shared" if shared else "regular"
                         print(

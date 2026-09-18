@@ -166,9 +166,9 @@ async def test_coordinator_retains_last_complete_params_on_partial_response(
 
     await coordinator.async_refresh()
 
-    assert coordinator.data[MOCK_DEVICE["endpointId"]]["params"] == MOCK_DEVICE[
-        "params"
-    ]
+    assert (
+        coordinator.data[MOCK_DEVICE["endpointId"]]["params"] == MOCK_DEVICE["params"]
+    )
     assert entity.available is True
     assert entity.current_temperature == CURRENT_TEMP
 
