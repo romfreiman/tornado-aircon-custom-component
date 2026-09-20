@@ -449,7 +449,7 @@ async def test_get_devices(api: AuxCloudAPI) -> None:
             }
         }
         device_params = {"temp": 280, "ac_mode": 1, "ac_mark": 2, "pwr": 0}
-        ambient_mode = {"envtemp": 220}
+        ambient_mode = {}
 
         temp_constant = 280
         with (
@@ -471,6 +471,7 @@ async def test_get_devices(api: AuxCloudAPI) -> None:
             assert len(result) == 1
             assert result[0]["endpointId"] == "00000000000000000000000000000001"
             assert result[0]["params"]["temp"] == temp_constant
+            assert "envtemp" not in result[0]["params"]
             assert result[0]["icon"] == (
                 "/staticfilesys/openlimit/queryfile?mtag=appmanage&mkey=1234567890abcdef"
             )
@@ -563,6 +564,37 @@ async def test_act_device_params_set(api: AuxCloudAPI) -> None:
     with patch.object(api, "_act_device_params", AsyncMock(return_value={"temp": 25})):
         result = await api.set_device_params(device, {"temp": 25})
         assert result == {"temp": 25}
+
+
+@pytest.mark.asyncio
+async def test_act_device_params_application_error_retries(
+    api: AuxCloudAPI, mock_session: MagicMock, mock_response: MagicMock
+) -> None:
+    """Retry parameter requests when AuxCloud returns an application error."""
+    device = {
+        "endpointId": "dev1",
+        "productId": "prod1",
+        "mac": "00:11:22:33:44:55",
+        "devicetypeFlag": "flag1",
+        "devSession": "sess1",
+        "cookie": (
+            "eyJkZXZpY2UiOiB7InRlcm1pbmFsaWQiOiAidGVybTEiLCAiYWVza2V5IjogImtleTEifX0="
+        ),
+    }
+    mock_response.text.return_value = json.dumps(
+        {"event": {"payload": {"status": -49001, "msg": "timeout"}}}
+    )
+    mock_session.post.return_value = mock_response
+
+    no_sleep = AsyncMock()
+    with (
+        patch.object(api._act_device_params.retry, "sleep", no_sleep),
+        pytest.raises(tenacity.RetryError),
+    ):
+        await api._act_device_params(device, "get")
+
+    assert mock_session.post.call_count == NUM_OF_API_RETRIES
+    assert no_sleep.await_count == NUM_OF_API_RETRIES - 1
 
 
 @pytest.mark.asyncio
