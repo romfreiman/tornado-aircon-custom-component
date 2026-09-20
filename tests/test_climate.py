@@ -20,6 +20,7 @@ from custom_components.tornado.climate import (
     DOMAIN,
     AuxCloudDataUpdateCoordinator,
     TornadoClimateEntity,
+    async_setup_entry,
 )
 
 # Constants for temperature values
@@ -114,6 +115,25 @@ async def test_climate_update(entity: TornadoClimateEntity) -> None:
 async def test_entity_does_not_poll(entity: TornadoClimateEntity) -> None:
     """Test that coordinator updates are the only refresh path."""
     assert entity.should_poll is False
+
+
+async def test_setup_uses_coordinator_data_without_second_device_request(
+    hass: HomeAssistant,
+) -> None:
+    """Set up entities from the coordinator's initial refresh."""
+    client = MagicMock()
+    client.loginsession = "test_session"
+    client.get_devices = AsyncMock(return_value=[MOCK_DEVICE])
+    entry = MagicMock(entry_id="test_entry")
+    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = {"client": client}
+    async_add_entities = MagicMock()
+
+    await async_setup_entry(hass, entry, async_add_entities)
+
+    client.get_devices.assert_awaited_once()
+    entities = async_add_entities.call_args.args[0]
+    assert len(entities) == 1
+    assert entities[0].unique_id == "test_device_id_climate"
 
 
 async def test_set_temperature(

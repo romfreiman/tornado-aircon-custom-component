@@ -549,7 +549,17 @@ class AuxCloudAPI:
                         dev["params"] = params_result
 
                     if not isinstance(ambient_result, Exception) and "params" in dev:
-                        dev["params"]["envtemp"] = ambient_result["envtemp"]
+                        if (
+                            isinstance(ambient_result, dict)
+                            and "envtemp" in ambient_result
+                        ):
+                            dev["params"]["envtemp"] = ambient_result["envtemp"]
+                        else:
+                            _LOGGER.warning(
+                                "Ambient parameter response for device %s did not "
+                                "include envtemp",
+                                dev["endpointId"],
+                            )
                     _LOGGER.debug("Processed device: %s", dev)
                     processed_devices.append(dev)
 
@@ -801,21 +811,63 @@ class AuxCloudAPI:
             response_text = await resp.text()
             json_data = json.loads(response_text)
 
-            if all(
-                key in json_data.get("event", {}).get("payload", {})
-                for key in ("data",)
+            payload = json_data.get("event", {}).get("payload", {})
+            api_status = (
+                payload.get("status", json_data.get("status", "unknown"))
+                if isinstance(payload, dict)
+                else json_data.get("status", "unknown")
+            )
+            device_id = device.get("endpointId", "unknown")
+
+            if (
+                isinstance(payload, dict)
+                and api_status in (None, 0, "0", "unknown")
+                and "data" in payload
             ):
-                response = json.loads(json_data["event"]["payload"]["data"])
+                try:
+                    response = json.loads(payload["data"])
+                    result = {
+                        response["params"][i]: response["vals"][i][0]["val"]
+                        for i in range(len(response["params"]))
+                    }
+                except (
+                    KeyError,
+                    IndexError,
+                    TypeError,
+                    json.JSONDecodeError,
+                ) as ex:
+                    _LOGGER.exception(
+                        "AuxCloud parameter response could not be parsed: "
+                        "device_id=%s request_type=%s api_status=%s response=%s",
+                        device_id,
+                        act,
+                        api_status,
+                        response_text,
+                    )
+                    msg = (
+                        f"Failed to parse {act} device parameters for "
+                        f"{device_id}: API status {api_status}"
+                    )
+                    raise AuxCloudApiError(msg) from ex
+
                 _LOGGER.debug(
                     "Acted on device parameters for device %s: %s", device, response
                 )
-                return {
-                    response["params"][i]: response["vals"][i][0]["val"]
-                    for i in range(len(response["params"]))
-                }
+                return result
 
-            msg = f"Failed to {act} device parameters: {response_text}"
-            raise ValueError(msg)
+            _LOGGER.error(
+                "AuxCloud parameter request failed: device_id=%s "
+                "request_type=%s api_status=%s response=%s",
+                device_id,
+                act,
+                api_status,
+                response_text,
+            )
+            msg = (
+                f"Failed to {act} device parameters for {device_id}: "
+                f"API status {api_status}"
+            )
+            raise AuxCloudApiError(msg)
 
     def _is_ambient_mode(self, params: list[str]) -> bool:
         """

@@ -98,7 +98,7 @@ async def async_setup_entry(
     await coordinator.async_refresh()
 
     try:
-        devices = await client.get_devices()
+        devices = list((coordinator.data or {}).values())
         entities = []
 
         for device in devices:
@@ -318,10 +318,9 @@ class TornadoClimateEntity(ClimateEntity):
                 self.async_write_ha_state()
                 return
 
-            required_fields = {"pwr", "ac_mode", "temp", "envtemp"}
             missing_fields = {
                 field
-                for field in required_fields
+                for field in REQUIRED_DEVICE_PARAMS
                 if field not in device_params or device_params[field] is None
             }
             if missing_fields:
