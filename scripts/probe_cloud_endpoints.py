@@ -1,10 +1,14 @@
-"""Probe DNS and TCP reachability for the observed AUX/BroadLink cloud hosts.
+"""
+Probe DNS and TCP reachability for the observed AUX/BroadLink cloud hosts.
 
 This tests connectivity from the machine running the script. It does not prove
 that the air conditioner itself can reach the cloud. The optional keepalive
 mode sends operating-system TCP keepalive probes; it does not speak the vendor's
 device-level heartbeat protocol.
 """
+
+# This standalone CLI prints results and supplies its own exception messages.
+# ruff: noqa: INP001, T201, TRY003
 
 from __future__ import annotations
 
@@ -13,14 +17,17 @@ import socket
 import ssl
 import sys
 import time
-from collections.abc import Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 HOSTS = (
     "device-gateway-usa-fd7cc04c.smarthomecs.com",
     "device-heartbeat-usa-fd7cc04c.smarthomecs.com",
 )
 HEARTBEAT_HOST = HOSTS[1]
+MAX_TCP_PORT = 65535
 
 
 def parse_ports(value: str) -> list[int]:
@@ -28,18 +35,21 @@ def parse_ports(value: str) -> list[int]:
     try:
         ports = [int(part.strip()) for part in value.split(",") if part.strip()]
     except ValueError as err:
-        raise argparse.ArgumentTypeError("ports must be comma-separated integers") from err
+        message = "ports must be comma-separated integers"
+        raise argparse.ArgumentTypeError(message) from err
 
-    if not ports or any(port < 1 or port > 65535 for port in ports):
-        raise argparse.ArgumentTypeError("ports must be between 1 and 65535")
+    if not ports or any(port < 1 or port > MAX_TCP_PORT for port in ports):
+        message = f"ports must be between 1 and {MAX_TCP_PORT}"
+        raise argparse.ArgumentTypeError(message)
     return list(dict.fromkeys(ports))
 
 
-def probe_address(
+def probe_address(  # noqa: PLR0913
     host: str,
     port: int,
     address_info: tuple[Any, ...],
     timeout: float,
+    *,
     use_tls: bool,
     keepalive_seconds: float | None,
     keepalive_idle: int,
@@ -68,7 +78,8 @@ def probe_address(
             for option_name, value in keepalive_options:
                 option = getattr(socket, option_name, None)
                 if option is None:
-                    raise OSError(f"this platform does not support {option_name}")
+                    message = f"this platform does not support {option_name}"
+                    raise OSError(message)  # noqa: TRY301
                 sock.setsockopt(socket.IPPROTO_TCP, option, value)
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
             sock.settimeout(None)
@@ -79,7 +90,7 @@ def probe_address(
             )
             time.sleep(keepalive_seconds)
 
-            sock.setblocking(False)
+            sock.setblocking(False)  # noqa: FBT003
             try:
                 pending = sock.recv(1, socket.MSG_PEEK)
             except BlockingIOError:
@@ -108,22 +119,22 @@ def probe_address(
             return True
 
         sock.close()
-        return True
+        return True  # noqa: TRY300
     except (OSError, ssl.SSLError) as err:
         elapsed_ms = (time.monotonic() - started) * 1000
         print(
-            f"    TCP/TLS {sockaddr[0]}:{port}: FAILED after {elapsed_ms:.0f} ms: "
-            f"{err}"
+            f"    TCP/TLS {sockaddr[0]}:{port}: FAILED after {elapsed_ms:.0f} ms: {err}"
         )
         sock.close()
         return False
 
 
-def probe_host(
+def probe_host(  # noqa: PLR0913
     host: str,
     ports: Sequence[int],
     tls_ports: set[int],
     timeout: float,
+    *,
     send_tcp_keepalives: bool,
     keepalive_seconds: float,
     keepalive_idle: int,
@@ -150,10 +161,7 @@ def probe_host(
             continue
 
         unique_addresses = list(
-            {
-                (info[0], info[2], info[4]): info
-                for info in addresses
-            }.values()
+            {(info[0], info[2], info[4]): info for info in addresses}.values()
         )
         resolved = sorted({info[4][0] for info in unique_addresses})
         print(f"  DNS {host} port {port}: {', '.join(resolved)} ({dns_ms:.0f} ms)")
@@ -183,9 +191,11 @@ def positive_float(value: str) -> float:
     try:
         result = float(value)
     except ValueError as err:
-        raise argparse.ArgumentTypeError("value must be a number") from err
+        message = "value must be a number"
+        raise argparse.ArgumentTypeError(message) from err
     if result <= 0:
-        raise argparse.ArgumentTypeError("value must be greater than zero")
+        message = "value must be greater than zero"
+        raise argparse.ArgumentTypeError(message)
     return result
 
 
@@ -194,9 +204,11 @@ def positive_int(value: str) -> int:
     try:
         result = int(value)
     except ValueError as err:
-        raise argparse.ArgumentTypeError("count must be an integer") from err
+        message = "count must be an integer"
+        raise argparse.ArgumentTypeError(message) from err
     if result < 1:
-        raise argparse.ArgumentTypeError("count must be at least 1")
+        message = "count must be at least 1"
+        raise argparse.ArgumentTypeError(message)
     return result
 
 
@@ -209,7 +221,8 @@ def main() -> int:
         default=parse_ports("80,443"),
         help=(
             "TCP ports to try on both hosts (default: 80,443). These are common "
-            "checks, not confirmed device-service ports; use ports seen in your capture."
+            "checks, not confirmed device-service ports; "
+            "use ports seen in your capture."
         ),
     )
     parser.add_argument(
@@ -293,11 +306,11 @@ def main() -> int:
                 args.ports,
                 tls_ports,
                 args.timeout,
-                args.send_tcp_keepalives,
-                args.keepalive_seconds,
-                args.keepalive_idle,
-                args.keepalive_interval,
-                args.keepalive_count,
+                send_tcp_keepalives=args.send_tcp_keepalives,
+                keepalive_seconds=args.keepalive_seconds,
+                keepalive_idle=args.keepalive_idle,
+                keepalive_interval=args.keepalive_interval,
+                keepalive_count=args.keepalive_count,
             )
             total_successes += successes
             total_failures += failures
